@@ -1,0 +1,308 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  MECHANIC
+  CASHIER
+  CUSTOMER
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  name         String?
+  passwordHash String?
+  role         Role      @default(CUSTOMER)
+  locationId   String?
+  location     Location? @relation(fields: [locationId], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  customerProfile CustomerProfile?
+  mechanicJobs    JobLabor[]
+  timeClocks      TimeClock[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  resource  String
+  details   String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+}
+
+model Appointment {
+  id          String          @id @default(uuid())
+  customerId  String
+  customer    CustomerProfile @relation(fields: [customerId], references: [id])
+  vehicleId   String?
+  date        DateTime
+  serviceType String
+  status      String          @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED
+  notes       String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+model CustomerProfile {
+  id         String   @id @default(uuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id])
+  phone      String?
+  address    String?
+  loyaltyPts Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  vehicles     Vehicle[]
+  jobCards     JobCard[]
+  appointments Appointment[]
+}
+
+model Vehicle {
+  id             String          @id @default(uuid())
+  vin            String?         @unique
+  regNo          String          @unique
+  make           String
+  model          String
+  year           Int
+  engine         String?
+  specifications Json?
+  odo            Int?
+  customerId     String
+  customer       CustomerProfile @relation(fields: [customerId], references: [id])
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  jobCards    JobCard[]
+  inspections Inspection[]
+}
+
+model Supplier {
+  id        String   @id @default(uuid())
+  name      String
+  contact   String?
+  email     String?
+  rating    Float    @default(0.0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchaseOrders PurchaseOrder[]
+}
+
+model InventoryItem {
+  id             String   @id @default(uuid())
+  sku            String   @unique
+  barcode        String?  @unique
+  name           String
+  description    String?
+  cost           Float    @default(0.0)
+  markupPercent  Float    @default(0.0)
+  sellingPrice   Float    @default(0.0) // calculated or overridden
+  stock          Int      @default(0)
+  minMarginAlert Float    @default(10.0)
+  locationId     String
+  location       Location @relation(fields: [locationId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  poItems  POItem[]
+  jobParts JobPart[]
+}
+
+model PurchaseOrder {
+  id           String    @id @default(uuid())
+  supplierId   String
+  supplier     Supplier  @relation(fields: [supplierId], references: [id])
+  status       String    @default("PENDING") // PENDING, ORDERED, RECEIVED (GRN)
+  expectedDate DateTime?
+  locationId   String
+  location     Location  @relation(fields: [locationId], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  items POItem[]
+}
+
+model POItem {
+  id              String        @id @default(uuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  quantity        Int
+  cost            Float
+}
+
+enum JobStatus {
+  AUDIT
+  QUOTE
+  APPROVAL
+  SERVICE
+  INSPECTION
+  BILL
+  COMPLETED
+}
+
+model JobCard {
+  id         String          @id @default(uuid())
+  vehicleId  String
+  vehicle    Vehicle         @relation(fields: [vehicleId], references: [id])
+  customerId String
+  customer   CustomerProfile @relation(fields: [customerId], references: [id])
+  locationId String
+  location   Location        @relation(fields: [locationId], references: [id])
+  status     JobStatus       @default(AUDIT)
+  notes      String?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  parts       JobPart[]
+  labors      JobLabor[]
+  inspections Inspection[]
+  bill        Bill?
+}
+
+model JobPart {
+  id              String        @id @default(uuid())
+  jobCardId       String
+  jobCard         JobCard       @relation(fields: [jobCardId], references: [id])
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  quantity        Int
+  price           Float // Snapshot of selling price
+}
+
+model JobLabor {
+  id          String  @id @default(uuid())
+  jobCardId   String
+  jobCard     JobCard @relation(fields: [jobCardId], references: [id])
+  mechanicId  String?
+  mechanic    User?   @relation(fields: [mechanicId], references: [id])
+  description String
+  hours       Float
+  rate        Float
+}
+
+model TimeClock {
+  id         String    @id @default(uuid())
+  mechanicId String
+  mechanic   User      @relation(fields: [mechanicId], references: [id])
+  jobCardId  String
+  clockIn    DateTime  @default(now())
+  clockOut   DateTime?
+}
+
+model Inspection {
+  id        String   @id @default(uuid())
+  jobCardId String
+  jobCard   JobCard  @relation(fields: [jobCardId], references: [id])
+  vehicleId String
+  vehicle   Vehicle  @relation(fields: [vehicleId], references: [id])
+  notes     String?
+  reportUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items InspectionItem[]
+  media Media[]
+}
+
+model InspectionItem {
+  id           String     @id @default(uuid())
+  inspectionId String
+  inspection   Inspection @relation(fields: [inspectionId], references: [id])
+  category     String
+  name         String
+  status       String // PASS, FAIL, WARNING
+  notes        String?
+}
+
+model Media {
+  id           String     @id @default(uuid())
+  inspectionId String
+  inspection   Inspection @relation(fields: [inspectionId], references: [id])
+  url          String
+  type         String // IMAGE, VIDEO
+  caption      String?
+  createdAt    DateTime   @default(now())
+}
+
+model Coupon {
+  id         String    @id @default(uuid())
+  code       String    @unique
+  type       String // PERCENT, FLAT
+  value      Float
+  conditions String?
+  expiry     DateTime?
+  createdAt  DateTime  @default(now())
+
+  bills Bill[]
+}
+
+model Bill {
+  id          String   @id @default(uuid())
+  jobCardId   String   @unique
+  jobCard     JobCard  @relation(fields: [jobCardId], references: [id])
+  subTotal    Float
+  discount    Float    @default(0.0)
+  taxRate     Float    @default(13.0) // 13% VAT
+  taxAmount   Float
+  total       Float
+  status      String   @default("UNPAID") // UNPAID, PARTIAL, PAID
+  paymentType String? // CASH, CARD, UPI, ESEWA, KHALTI
+  couponId    String?
+  coupon      Coupon?  @relation(fields: [couponId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  payments Payment[]
+}
+
+model Payment {
+  id        String   @id @default(uuid())
+  billId    String
+  bill      Bill     @relation(fields: [billId], references: [id])
+  amount    Float
+  method    String
+  reference String?
+  createdAt DateTime @default(now())
+}
+
+model Location {
+  id        String   @id @default(uuid())
+  name      String
+  address   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users     User[]
+  inventory InventoryItem[]
+  jobs      JobCard[]
+  pos       PurchaseOrder[]
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  message   String
+  type      String // EMAIL, SMS, WHATSAPP, IN_APP
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
